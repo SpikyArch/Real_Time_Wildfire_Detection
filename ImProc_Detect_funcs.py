@@ -173,11 +173,11 @@ class ImageProcessor:
         # # Extracting the coefficients
         # _, (LH_fs, HL_fs, HH_fs) = pywt.wavedec2(D_fs_g, 'haar') # IF you want multilevel wavelet - need to use pywt.wavedec2 instead
         # _, (LH_o, HL_o, HH_o) = pywt.wavedec2(D_o_g, 'haar')
-        coeffs_fs = pywt.wavedec2(D_fs_g, 'db4', level=5)
-        coeffs_o = pywt.wavedec2(D_o_g, 'db4', level=5)
+        coeffs_fs = pywt.wavedec2(D_fs_g, 'db6', level=5)
+        coeffs_o = pywt.wavedec2(D_o_g, 'db6', level=5)
 
-        LH_fs, HL_fs, HH_fs = coeffs_fs[3]  # 0 - level 5 approximation
-        LH_o, HL_o, HH_o = coeffs_o[3]      # 1-5 levels 5-1 details
+        LH_fs, HL_fs, HH_fs = coeffs_fs[4]  # 1 - level 5 approximation
+        LH_o, HL_o, HH_o = coeffs_o[4]      # 1-5 levels 5-1 details
 
 
 
@@ -189,11 +189,31 @@ class ImageProcessor:
         E_fs = LH_fs**2 + HL_fs**2 + HH_fs**2
         E_o = LH_o**2 + HL_o**2 + HH_o**2
 
+        Demo_E_fs = cv2.resize(E_fs, (640,512), cv2.INTER_LINEAR)
+        Demo_E_o = cv2.resize(E_o, (640,512), cv2.INTER_LINEAR)
+        # --- Normalised grayscale display ---
+        E_fs_norm = cv2.normalize(Demo_E_fs, None, 0, 255, cv2.NORM_MINMAX)
+        E_fs_norm = E_fs_norm.astype(np.uint8)
+
+        E_o_norm = cv2.normalize(Demo_E_o, None, 0, 255, cv2.NORM_MINMAX)
+        E_o_norm = E_o_norm.astype(np.uint8)
+
+        cv2.imshow("E_fs (normalised grayscale)", E_fs_norm)
+        cv2.imshow("E_o (normalised grayscale)", E_o_norm)
+
+        # --- Heatmap display (better for dissertation figures) ---
+        E_fs_colour = cv2.applyColorMap(E_fs_norm, cv2.COLORMAP_JET)
+        E_o_colour = cv2.applyColorMap(E_o_norm, cv2.COLORMAP_JET)
+
+        cv2.imshow("E_fs (heatmap)", E_fs_colour)
+        cv2.imshow("E_o (heatmap)", E_o_colour)
+
+
         if (E_fs.shape == E_o.shape):
             print("E_fs and E_o are the same size and there is no need to take away rows")
         
 
-        # Axis homogenization  
+        # Axis homogenisation  
         # Specific fix? - Need to have a look at new results to see what to do
         # E_fs = np.delete(E_fs, -1, axis=0)
         # E_fs = np.delete(E_fs, -1, axis=1)
