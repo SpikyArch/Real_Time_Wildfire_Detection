@@ -51,7 +51,12 @@ class ImageProcessor:
         # Calculating the vegetation index as specified in the paper
         add_result = cv2.add(R_n, B_n)
         self.vbi = cv2.subtract(2*G_n, add_result)
-        self.vbi = cv2.GaussianBlur(self.vbi, (7, 7), 125, 200) # 5x5 and stds of 125(x) and 200(y) meaning it is a strong blur
+        # self.vbi = cv2.GaussianBlur(self.vbi, (7, 7), 125, 200) # 5x5 and stds of 125(x) and 200(y) meaning it is a strong blur
+        # Try weaker blur
+        self.vbi = cv2.GaussianBlur(self.vbi, (5,5), 0)
+        # Try median blur:
+        # self.vbi = cv2.medianBlur(self.vbi.astype(np.float32), 5) # convert to float 32 so median stuff works
+        # self.vbi = cv2.medianBlur(self.vbi, 5)
 
         return self.vbi
     
@@ -62,7 +67,11 @@ class ImageProcessor:
         # Calculating the fire index as specified in the paper
         add_result = cv2.add(G_n, B_n)
         self.fi = cv2.subtract(2*R_n, add_result)
-        self.fi = cv2.GaussianBlur(self.fi, (7, 7), 125, 200)
+        # self.fi = cv2.GaussianBlur(self.fi, (7, 7), 125, 200)
+        self.fi  = cv2.GaussianBlur(self.fi,  (5,5), 0)
+        # Try Median blur
+        # self.fi = cv2.medianBlur(self.fi.astype(np.float32), 5) # convert to float 32 so median stuff works
+        # self.fi = cv2.medianBlur(self.fi, 5)
 
         return self.fi
     
@@ -70,8 +79,12 @@ class ImageProcessor:
         # Calculating the forest fire index as specified in the paper
         self.ffi = np.zeros((self.image.shape[0:2]), dtype=np.int16)
         self.ffi = alpha*self.fi - self.vbi
-        self.ffi = cv2.GaussianBlur(self.ffi, (7, 7), 125, 200)
-        self.ffi = self.ffi.astype(np.uint16)
+        # self.ffi = cv2.GaussianBlur(self.ffi, (7, 7), 125, 200)
+        self.ffi = cv2.GaussianBlur(self.ffi, (5,5), 0)
+        # # Try Median blur
+        # self.ffi = cv2.medianBlur(self.ffi.astype(np.float32), 5) # convert to float 32 so median stuff works
+        # self.ffi = cv2.medianBlur(self.ffi, 5)
+        self.ffi = self.ffi.astype(np.uint16) # try removing this until after binarisation
 
         return self.ffi
     
@@ -84,33 +97,61 @@ class ImageProcessor:
 
         return self.tf
     
-    def ffi_binarize(self):
-        # Binarization of the resultant images
-        self.ffi_bin = np.zeros((self.ffi.shape), dtype=np.uint8)
-        # self.ffi_bin = np.where(self.ffi>self.tf, 255, 0).astype(np.uint8)
+    # def ffi_binarize(self):
+    #     # Binarization of the resultant images
+    #     self.ffi_bin = np.zeros((self.ffi.shape), dtype=np.uint8)
+    #     # self.ffi_bin = np.where(self.ffi>self.tf, 255, 0).astype(np.uint8)
 
-        min_thresh = 30  # Experiment with a raneg in threshold to make 
-        self.ffi_bin = np.where((self.ffi > self.tf) & (self.ffi > min_thresh), 255, 0).astype(np.uint8)
+    #     min_thresh = 20  # Experiment with a raneg in threshold to make 
+    #     self.ffi_bin = np.where((self.ffi > self.tf) & (self.ffi > min_thresh), 255, 0).astype(np.uint8)
 
+    #     return self.ffi_bin
+
+    def ffi_binarize(self): # Attempt at a non strict binarisation threshold as scene brightness changes 
+        ffi_nz = self.ffi[self.ffi>0]
+        p = np.percentile(ffi_nz, 10) if ffi_nz.size else 0
+        t = max(self.tf, p)
+        self.ffi_bin = ((self.ffi > t).astype(np.uint8))*255
         return self.ffi_bin
     
+    # def erosion(self):
+    #     # Morphological operation to smooth out detections
+    #     self.ffi_eroded = cv2.erode(self.ffi_bin, (7, 7), iterations=1)
+
+    #     return self.ffi_eroded
+    
+    # def dilation(self):
+    #     # Morphological operation to smooth out detections
+    #     self.ffi_dilated = cv2.dilate(self.ffi_eroded, (7, 7), iterations=1)
+
+    #     return self.ffi_dilated
+    
+    # def blur(self):
+    #     # Morphological operation to smooth out detections
+    #     self.ffi_blurred = cv2.GaussianBlur(self.ffi_dilated, (7, 7), 200, 275)
+
+    #     return self.ffi_blurred
+
     def erosion(self):
-        # Morphological operation to smooth out detections
-        self.ffi_eroded = cv2.erode(self.ffi_bin, (11, 11), iterations=1)
-
+        k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5,5))
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3,3))
+        self.ffi_eroded = cv2.erode(self.ffi_bin, k3, iterations=1)
         return self.ffi_eroded
-    
+
     def dilation(self):
-        # Morphological operation to smooth out detections
-        self.ffi_dilated = cv2.dilate(self.ffi_eroded, (7, 7), iterations=1)
-
+        k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5,5))
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3,3))
+        self.ffi_dilated = cv2.dilate(self.ffi_eroded, k5, iterations=1)
         return self.ffi_dilated
-    
-    def blur(self):
-        # Morphological operation to smooth out detections
-        self.ffi_blurred = cv2.GaussianBlur(self.ffi_dilated, (7, 7), 200, 275)
 
-        return self.ffi_blurred
+    # optional clean-up
+    def blur(self):
+        k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5,5))
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3,3))
+        self.ffi_clean = cv2.morphologyEx(self.ffi_dilated, cv2.MORPH_CLOSE, k3)
+        return self.ffi_clean
+
+
     # Now apply the three rules from the energy maps paper
     def rule_1(self, beta):
         # Color rule #1
@@ -176,18 +217,47 @@ class ImageProcessor:
         coeffs_fs = pywt.wavedec2(D_fs_g, 'db6', level=5)
         coeffs_o = pywt.wavedec2(D_o_g, 'db6', level=5)
 
-        LH_fs, HL_fs, HH_fs = coeffs_fs[4]  # 1 - level 5 approximation
-        LH_o, HL_o, HH_o = coeffs_o[4]      # 1-5 levels 5-1 details
+        # LH_fs, HL_fs, HH_fs = coeffs_fs[4]  # 1 means level 5 approximation, 2 means level 4 approximation and so on
+        # LH_o, HL_o, HH_o = coeffs_o[4]      # 1-5 levels 5-1 details
+
+
+        # Attemopt at combination of level 1 and 2
+
+        # level 1 coeffs are at index 5; level 2 at index 4
+        LH_fs1, HL_fs1, HH_fs1 = coeffs_fs[5]
+        LH_fs2, HL_fs2, HH_fs2 = coeffs_fs[4]
+
+        # per-level energies
+        E_fs_l1 = (LH_fs1**2 + HL_fs1**2 + HH_fs1**2).astype(np.float32)
+        E_fs_l2 = (LH_fs2**2 + HL_fs2**2 + HH_fs2**2).astype(np.float32)
+
+        # resize level-1 energy to level-2 shape (so addition broadcasts)
+        E_fs_l1_rs = cv2.resize(E_fs_l1, (E_fs_l2.shape[1], E_fs_l2.shape[0]), interpolation=cv2.INTER_AREA)
+
+        # fused energy (weight level 2 higher; tweak 0.6 if you want)
+        E_fs = E_fs_l2 + 0.2 * E_fs_l1_rs  # float32
+
+        # same for the original frame energies
+        LH_o1, HL_o1, HH_o1 = coeffs_o[5]
+        LH_o2, HL_o2, HH_o2 = coeffs_o[4]
+
+        E_o_l1 = (LH_o1**2 + HL_o1**2 + HH_o1**2).astype(np.float32)
+        E_o_l2 = (LH_o2**2 + HL_o2**2 + HH_o2**2).astype(np.float32)
+        E_o_l1_rs = cv2.resize(E_o_l1, (E_o_l2.shape[1], E_o_l2.shape[0]), interpolation=cv2.INTER_AREA)
+
+        E_o = E_o_l2 + 0.2 * E_o_l1_rs  # float32
 
 
 
-        # Initialising the energy images
-        E_fs = np.zeros(LH_fs.shape, dtype=np.float32)
-        E_o = np.zeros(LH_o.shape, dtype=np.float32)
 
-        # Calculating the energy images
-        E_fs = LH_fs**2 + HL_fs**2 + HH_fs**2
-        E_o = LH_o**2 + HL_o**2 + HH_o**2
+
+        # # Initialising the energy images
+        # E_fs = np.zeros(LH_fs.shape, dtype=np.float32)
+        # E_o = np.zeros(LH_o.shape, dtype=np.float32)
+
+        # # Calculating the energy images
+        # E_fs = LH_fs**2 + HL_fs**2 + HH_fs**2
+        # E_o = LH_o**2 + HL_o**2 + HH_o**2
 
         Demo_E_fs = cv2.resize(E_fs, (640,512), cv2.INTER_LINEAR)
         Demo_E_o = cv2.resize(E_o, (640,512), cv2.INTER_LINEAR)
@@ -245,7 +315,7 @@ class ImageProcessor:
                 E_fs_map[i, j] = np.ndarray.sum(E_fs_blocks[i, j])
                 E_o_map[i, j] = np.ndarray.sum(E_o_blocks[i, j])
                 
-                if E_fs_map[i, j] > 1.5 * E_o_map[i, j]:  # Only strong signals survive
+                if E_fs_map[i, j] > 1 * E_o_map[i, j]:  # Only strong signals survive
                     E_noise[i, j] = 255
                 else:
                     E_noise[i, j] = 0
